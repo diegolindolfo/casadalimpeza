@@ -1,17 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { Save, RotateCcw, HelpCircle, FileSpreadsheet, Link as LinkIcon, AlertCircle, Zap, CloudLightning, Copy, Check } from 'lucide-react';
-import { getSyncUrl, saveSyncUrl, resetSyncUrl, getFastSync, saveFastSync, getScriptUrl, saveScriptUrl, resetScriptUrl } from '../services/storageService';
+import { Save, RotateCcw, HelpCircle, FileSpreadsheet, Link as LinkIcon, AlertCircle, Zap, CloudLightning, Copy, Check, RefreshCw } from 'lucide-react';
+import { getSyncUrl, saveSyncUrl, resetSyncUrl, getFastSync, saveFastSync, getScriptUrl, saveScriptUrl, resetScriptUrl, getAutoSync, saveAutoSync } from '../services/storageService';
 
 const Settings: React.FC = () => {
   const [url, setUrl] = useState('');
   const [scriptUrl, setScriptUrl] = useState('');
   const [isFastSync, setIsFastSync] = useState(false);
+  const [isAutoSync, setIsAutoSync] = useState(false);
   const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     setUrl(getSyncUrl());
     setIsFastSync(getFastSync());
+    setIsAutoSync(getAutoSync());
     setScriptUrl(getScriptUrl());
   }, []);
 
@@ -31,6 +33,7 @@ const Settings: React.FC = () => {
     saveSyncUrl(url.trim());
     saveScriptUrl(scriptUrl.trim());
     saveFastSync(isFastSync);
+    saveAutoSync(isAutoSync);
     setMessage({ text: 'Todas as configurações foram salvas!', type: 'success' });
     
     setTimeout(() => setMessage(null), 3000);
@@ -46,6 +49,8 @@ const Settings: React.FC = () => {
       
       saveFastSync(false);
       setIsFastSync(false);
+      saveAutoSync(false);
+      setIsAutoSync(false);
       setMessage({ text: 'Padrões restaurados.', type: 'success' });
       setTimeout(() => setMessage(null), 3000);
     }
@@ -123,15 +128,17 @@ const Settings: React.FC = () => {
             </p>
           </div>
 
-          <div className="pt-2 border-t border-gray-50">
-             <div className="flex items-center justify-between py-4">
+          <div className="pt-2 border-t border-gray-50 space-y-6">
+             
+             {/* Fast Sync */}
+             <div className="flex items-center justify-between">
                 <div className="flex gap-4">
                      <div className={`p-2.5 rounded-xl ${isFastSync ? 'bg-indigo-100 text-indigo-600' : 'bg-gray-100 text-gray-400'} transition-colors`}>
                         <Zap size={24} fill={isFastSync ? "currentColor" : "none"} />
                      </div>
                      <div>
                          <p className="font-bold text-gray-800">Sincronização Rápida</p>
-                         <p className="text-sm text-gray-400">Pular confirmação ao ler dados.</p>
+                         <p className="text-sm text-gray-400">Pular confirmação ao clicar em "Sincronizar".</p>
                      </div>
                 </div>
                 
@@ -145,6 +152,30 @@ const Settings: React.FC = () => {
                     <div className="w-14 h-8 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-indigo-100 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[4px] after:left-[4px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-indigo-600"></div>
                 </label>
              </div>
+
+             {/* Auto Sync */}
+             <div className="flex items-center justify-between">
+                <div className="flex gap-4">
+                     <div className={`p-2.5 rounded-xl ${isAutoSync ? 'bg-emerald-100 text-emerald-600' : 'bg-gray-100 text-gray-400'} transition-colors`}>
+                        <RefreshCw size={24} className={isAutoSync ? "animate-spin-slow" : ""} />
+                     </div>
+                     <div>
+                         <p className="font-bold text-gray-800">Sincronização Automática</p>
+                         <p className="text-sm text-gray-400">Atualizar em segundo plano (ao abrir e a cada 5 min).</p>
+                     </div>
+                </div>
+                
+                <label className="relative inline-flex items-center cursor-pointer">
+                    <input 
+                        type="checkbox" 
+                        className="sr-only peer" 
+                        checked={isAutoSync}
+                        onChange={(e) => setIsAutoSync(e.target.checked)}
+                    />
+                    <div className="w-14 h-8 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-emerald-100 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[4px] after:left-[4px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-emerald-500"></div>
+                </label>
+             </div>
+
           </div>
 
           {message && (

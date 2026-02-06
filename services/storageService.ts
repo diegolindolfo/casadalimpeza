@@ -4,6 +4,7 @@ const STORAGE_KEY = 'casa_da_limpeza_data_v1';
 const SYNC_TIME_KEY = 'casa_da_limpeza_last_sync';
 const CONFIG_KEY = 'casa_da_limpeza_config_url_v1';
 const FAST_SYNC_KEY = 'casa_da_limpeza_fast_sync_v1';
+const AUTO_SYNC_KEY = 'casa_da_limpeza_auto_sync_v1';
 const SCRIPT_URL_KEY = 'casa_da_limpeza_script_url_v1';
 
 // URL Padrão (Fallback)
@@ -73,6 +74,15 @@ export const getFastSync = (): boolean => {
 
 export const saveFastSync = (enabled: boolean) => {
   localStorage.setItem(FAST_SYNC_KEY, String(enabled));
+};
+
+// Auto Sync Methods
+export const getAutoSync = (): boolean => {
+  return localStorage.getItem(AUTO_SYNC_KEY) === 'true';
+};
+
+export const saveAutoSync = (enabled: boolean) => {
+  localStorage.setItem(AUTO_SYNC_KEY, String(enabled));
 };
 
 export const fetchFromGoogleSheets = async (): Promise<Transaction[]> => {

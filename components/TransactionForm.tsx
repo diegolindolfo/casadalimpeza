@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Transaction, TransactionType } from '../types';
 import { X, Calendar, DollarSign, Tag, FileText } from 'lucide-react';
-import { TYPE_COLORS } from '../constants';
 
 interface Props {
   onSave: (transaction: Omit<Transaction, 'id' | 'createdAt'>) => void;
@@ -9,7 +8,13 @@ interface Props {
 }
 
 const TransactionForm: React.FC<Props> = ({ onSave, onClose }) => {
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  // Use local ISO date instead of UTC ISO date to prevent "yesterday" bug
+  const [date, setDate] = useState(() => {
+    const now = new Date();
+    const offset = now.getTimezoneOffset() * 60000;
+    return new Date(now.getTime() - offset).toISOString().split('T')[0];
+  });
+  
   const [type, setType] = useState<TransactionType>(TransactionType.VENDA);
   const [description, setDescription] = useState('');
   const [value, setValue] = useState('');

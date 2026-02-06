@@ -1,0 +1,22 @@
+{
+  "name": "Casa da Limpeza Financeiro",
+  "short_name": "Casa Limpeza",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F2F4F8",
+  "theme_color": "#0f172a",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "https://cdn-icons-png.flaticon.com/512/675/675580.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "https://cdn-icons-png.flaticon.com/512/675/675580.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

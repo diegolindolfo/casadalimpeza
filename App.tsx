@@ -1,11 +1,11 @@
-import React, { useState, useEffect } from 'react';
-import { LayoutDashboard, Receipt, Plus, ShieldCheck, RefreshCw, CheckCircle2, Settings as SettingsIcon, AlertTriangle, X, CloudUpload } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { LayoutDashboard, Receipt, Plus, ShieldCheck, RefreshCw, CheckCircle2, Settings as SettingsIcon, AlertTriangle, X, CloudUpload, Menu } from 'lucide-react';
 import Dashboard from './components/Dashboard';
 import TransactionList from './components/TransactionList';
 import TransactionForm from './components/TransactionForm';
 import Settings from './components/Settings';
 import { Transaction } from './types';
-import { getStoredTransactions, saveTransactions, fetchFromGoogleSheets, getLastSyncTime, saveLastSyncTime, getFastSync, getScriptUrl, saveToGoogleSheets } from './services/storageService';
+import { getStoredTransactions, saveTransactions, fetchFromGoogleSheets, getLastSyncTime, saveLastSyncTime, getFastSync, getScriptUrl, saveToGoogleSheets, getAutoSync } from './services/storageService';
 
 const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'dashboard' | 'transactions' | 'settings'>('dashboard');
@@ -13,21 +13,80 @@ const App: React.FC = () => {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSync, setLastSync] = useState<string | null>(null);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const syncIntervalRef = useRef<number | null>(null);
   
   // Notification State
   const [toast, setToast] = useState<{message: string, type: 'success' | 'error' | 'info'} | null>(null);
-
-  useEffect(() => {
-    // Load initial data from local storage
-    const data = getStoredTransactions();
-    setTransactions(data);
-    setLastSync(getLastSyncTime());
-  }, []);
 
   const showToast = (message: string, type: 'success' | 'error' | 'info') => {
       setToast({ message, type });
       setTimeout(() => setToast(null), 4000); // Auto dismiss
   };
+
+  // Sync Logic
+  const handleSyncGoogleSheets = async (isAuto = false) => {
+    if (!window.navigator.onLine) {
+      if (!isAuto) showToast("Você está offline. Conecte-se à internet.", 'error');
+      return;
+    }
+    
+    // Check Preferences
+    const fastSync = getFastSync();
+    
+    // If not auto and not fast sync, ask for confirmation
+    if (!isAuto && !fastSync) {
+        if (!window.confirm("Isso irá substituir os dados atuais pelos dados da planilha do Google. Deseja continuar?")) {
+            return;
+        }
+    }
+
+    if (!isAuto) setIsSyncing(true);
+    
+    try {
+      const sheetData = await fetchFromGoogleSheets();
+      if (sheetData.length === 0) {
+        if(!isAuto) showToast("Nenhum dado encontrado ou formato inválido.", 'error');
+      } else {
+        setTransactions(sheetData);
+        saveTransactions(sheetData);
+        const newTime = saveLastSyncTime();
+        setLastSync(newTime);
+        
+        if (!isAuto) {
+            const total = sheetData.reduce((acc, curr) => acc + curr.value, 0);
+            const formattedTotal = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(total);
+            showToast(`Sincronizado! ${sheetData.length} registros`, 'success');
+        } else {
+            console.log("Auto-sync completed successfully");
+        }
+      }
+    } catch (error) {
+      if (!isAuto) showToast("Erro ao sincronizar. Verifique a URL nas Configurações.", 'error');
+    } finally {
+      if (!isAuto) setIsSyncing(false);
+    }
+  };
+
+  useEffect(() => {
+    // Load initial data
+    const data = getStoredTransactions();
+    setTransactions(data);
+    setLastSync(getLastSyncTime());
+
+    // Auto Sync on Mount
+    if (getAutoSync()) {
+        handleSyncGoogleSheets(true);
+        const intervalId = window.setInterval(() => {
+            handleSyncGoogleSheets(true);
+        }, 5 * 60 * 1000);
+        syncIntervalRef.current = intervalId;
+    }
+
+    return () => {
+        if (syncIntervalRef.current) clearInterval(syncIntervalRef.current);
+    };
+  }, []);
 
   const handleSaveTransaction = async (newTransaction: Omit<Transaction, 'id' | 'createdAt'>) => {
     const transaction: Transaction = {
@@ -36,12 +95,10 @@ const App: React.FC = () => {
       createdAt: Date.now(),
     };
     
-    // Optimistic UI Update (Save locally immediately)
     const updated = [transaction, ...transactions];
     setTransactions(updated);
     saveTransactions(updated);
 
-    // Check if we can save to cloud
     const scriptUrl = getScriptUrl();
     if (scriptUrl) {
         showToast('Salvando na planilha...', 'info');
@@ -72,84 +129,71 @@ const App: React.FC = () => {
     showToast(`${imported.length} itens importados!`, 'success');
   };
 
-  const handleSyncGoogleSheets = async () => {
-    if (!window.navigator.onLine) {
-      showToast("Você está offline. Conecte-se à internet.", 'error');
-      return;
-    }
-    
-    // Check Fast Sync Preference
-    const fastSync = getFastSync();
-    
-    if (!fastSync) {
-        if (!window.confirm("Isso irá substituir os dados atuais pelos dados da planilha do Google. Deseja continuar?")) {
-            return;
-        }
-    }
-
-    setIsSyncing(true);
-    try {
-      const sheetData = await fetchFromGoogleSheets();
-      if (sheetData.length === 0) {
-        showToast("Nenhum dado encontrado ou formato inválido.", 'error');
-      } else {
-        setTransactions(sheetData);
-        saveTransactions(sheetData);
-        const newTime = saveLastSyncTime();
-        setLastSync(newTime);
-        
-        // Calculate total for quick verification
-        const total = sheetData.reduce((acc, curr) => acc + curr.value, 0);
-        const formattedTotal = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(total);
-
-        // Friendly success message
-        showToast(`Sincronizado! ${sheetData.length} registros (Total: ${formattedTotal})`, 'success');
-      }
-    } catch (error) {
-      showToast("Erro ao sincronizar. Verifique a URL nas Configurações.", 'error');
-    } finally {
-      setIsSyncing(false);
-    }
+  const handleNavClick = (tab: 'dashboard' | 'transactions' | 'settings') => {
+      setActiveTab(tab);
+      setIsMobileMenuOpen(false);
   };
 
   return (
     <div className="min-h-screen flex flex-col md:flex-row font-sans bg-[#F2F4F8] text-gray-800">
       
-      {/* Toast Notification Container */}
+      {/* Toast Notification */}
       {toast && (
-          <div className="fixed top-4 left-1/2 transform -translate-x-1/2 md:left-auto md:right-8 md:translate-x-0 z-50 animate-in fade-in slide-in-from-top-4">
+          <div className="fixed top-4 left-1/2 transform -translate-x-1/2 md:left-auto md:right-8 md:translate-x-0 z-[60] animate-in fade-in slide-in-from-top-4 w-[90%] md:w-auto">
               <div className={`flex items-center gap-3 px-6 py-4 rounded-2xl shadow-2xl backdrop-blur-md border ${
-                  toast.type === 'success' ? 'bg-emerald-900/90 text-white border-emerald-700' :
-                  toast.type === 'error' ? 'bg-rose-900/90 text-white border-rose-700' :
-                  'bg-slate-900/90 text-white border-slate-700'
+                  toast.type === 'success' ? 'bg-emerald-900/95 text-white border-emerald-700' :
+                  toast.type === 'error' ? 'bg-rose-900/95 text-white border-rose-700' :
+                  'bg-slate-900/95 text-white border-slate-700'
               }`}>
-                  {toast.type === 'success' && <CheckCircle2 size={20} className="text-emerald-400" />}
-                  {toast.type === 'error' && <AlertTriangle size={20} className="text-rose-400" />}
-                  {toast.type === 'info' && <CloudUpload size={20} className="text-blue-400" />}
-                  <span className="font-medium text-sm">{toast.message}</span>
-                  <button onClick={() => setToast(null)} className="ml-4 opacity-50 hover:opacity-100">
+                  {toast.type === 'success' && <CheckCircle2 size={20} className="text-emerald-400 flex-shrink-0" />}
+                  {toast.type === 'error' && <AlertTriangle size={20} className="text-rose-400 flex-shrink-0" />}
+                  {toast.type === 'info' && <CloudUpload size={20} className="text-blue-400 flex-shrink-0" />}
+                  <span className="font-medium text-sm truncate">{toast.message}</span>
+                  <button onClick={() => setToast(null)} className="ml-auto opacity-50 hover:opacity-100 p-1">
                       <X size={16} />
                   </button>
               </div>
           </div>
       )}
 
-      {/* Sidebar Navigation - Modern Dock Style */}
-      <aside className="w-full md:w-72 bg-white flex-shrink-0 flex flex-col border-r border-gray-100 z-10">
+      {/* Mobile Overlay */}
+      {isMobileMenuOpen && (
+        <div 
+            className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-30 md:hidden animate-fade-in"
+            onClick={() => setIsMobileMenuOpen(false)}
+        />
+      )}
+
+      {/* Sidebar Navigation - Responsive Drawer */}
+      <aside className={`
+            fixed md:relative inset-y-0 left-0 z-40
+            w-[280px] md:w-72 bg-white flex flex-col border-r border-gray-100
+            transform transition-transform duration-300 ease-in-out shadow-2xl md:shadow-none
+            ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
+      `}>
         <div className="p-8 pb-4">
-          <div className="flex items-center gap-4 mb-8">
-            <div className="w-10 h-10 bg-gradient-to-br from-blue-600 to-indigo-600 rounded-xl flex items-center justify-center shadow-lg shadow-blue-200">
-               <ShieldCheck size={20} className="text-white" />
+          <div className="flex items-center justify-between mb-8">
+            <div className="flex items-center gap-4">
+                <div className="w-10 h-10 bg-gradient-to-br from-blue-600 to-indigo-600 rounded-xl flex items-center justify-center shadow-lg shadow-blue-200">
+                <ShieldCheck size={20} className="text-white" />
+                </div>
+                <div>
+                <h1 className="text-xl font-bold text-gray-900 leading-none">Casa da</h1>
+                <span className="text-sm font-medium text-gray-500">Limpeza</span>
+                </div>
             </div>
-            <div>
-              <h1 className="text-xl font-bold text-gray-900 leading-none">Casa da</h1>
-              <span className="text-sm font-medium text-gray-500">Limpeza</span>
-            </div>
+            {/* Close button for mobile inside sidebar */}
+            <button 
+                onClick={() => setIsMobileMenuOpen(false)}
+                className="md:hidden p-2 text-gray-400 hover:text-gray-600"
+            >
+                <X size={20} />
+            </button>
           </div>
           
           <nav className="space-y-2">
             <button 
-              onClick={() => setActiveTab('dashboard')}
+              onClick={() => handleNavClick('dashboard')}
               className={`w-full flex items-center gap-4 px-5 py-4 rounded-2xl transition-all duration-300 group ${
                 activeTab === 'dashboard' 
                 ? 'bg-slate-900 text-white shadow-xl shadow-slate-200' 
@@ -161,7 +205,7 @@ const App: React.FC = () => {
             </button>
             
             <button 
-              onClick={() => setActiveTab('transactions')}
+              onClick={() => handleNavClick('transactions')}
               className={`w-full flex items-center gap-4 px-5 py-4 rounded-2xl transition-all duration-300 group ${
                 activeTab === 'transactions' 
                 ? 'bg-slate-900 text-white shadow-xl shadow-slate-200' 
@@ -173,7 +217,7 @@ const App: React.FC = () => {
             </button>
 
             <button 
-              onClick={() => setActiveTab('settings')}
+              onClick={() => handleNavClick('settings')}
               className={`w-full flex items-center gap-4 px-5 py-4 rounded-2xl transition-all duration-300 group ${
                 activeTab === 'settings' 
                 ? 'bg-slate-900 text-white shadow-xl shadow-slate-200' 
@@ -203,7 +247,7 @@ const App: React.FC = () => {
              )}
 
             <button 
-                onClick={handleSyncGoogleSheets}
+                onClick={() => handleSyncGoogleSheets(false)}
                 disabled={isSyncing}
                 className={`w-full flex items-center justify-center gap-2 py-3 rounded-xl transition-all text-sm font-semibold shadow-sm ${
                     isSyncing 
@@ -215,39 +259,49 @@ const App: React.FC = () => {
                 {isSyncing ? 'Buscando...' : 'Sincronizar'}
             </button>
           </div>
-           <p className="mt-6 text-[10px] text-slate-300 text-center font-medium">CASA DA LIMPEZA v1.4</p>
+           <p className="mt-6 text-[10px] text-slate-300 text-center font-medium">CASA DA LIMPEZA v1.6</p>
         </div>
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 flex flex-col h-screen overflow-hidden relative">
-        {/* Topbar (Mobile mainly) */}
-        <header className="bg-white/80 backdrop-blur-md sticky top-0 z-20 border-b border-gray-100 p-4 md:hidden flex justify-between items-center">
-            <div className="flex items-center gap-2">
-                <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center">
-                    <ShieldCheck size={16} className="text-white" />
+      <main className="flex-1 flex flex-col h-screen overflow-hidden relative transition-all duration-300">
+        
+        {/* Mobile Topbar */}
+        <header className="bg-white/90 backdrop-blur-md sticky top-0 z-20 border-b border-gray-100 p-4 md:hidden flex justify-between items-center shadow-sm">
+            <div className="flex items-center gap-3">
+                <button 
+                    onClick={() => setIsMobileMenuOpen(true)}
+                    className="p-2 -ml-2 text-gray-600 hover:bg-gray-100 rounded-xl transition-colors"
+                >
+                    <Menu size={24} />
+                </button>
+                <div className="flex items-center gap-2">
+                    <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center">
+                        <ShieldCheck size={16} className="text-white" />
+                    </div>
+                    <span className="font-bold text-gray-800">Casa da Limpeza</span>
                 </div>
-                <span className="font-bold text-gray-800">Casa da Limpeza</span>
             </div>
             <div className="flex gap-2">
                  <button 
-                    onClick={handleSyncGoogleSheets}
-                    className="p-2 bg-slate-100 text-slate-600 rounded-xl"
+                    onClick={() => handleSyncGoogleSheets(false)}
+                    className={`p-2 bg-slate-100 text-slate-600 rounded-xl ${isSyncing ? 'opacity-50' : ''}`}
                 >
                     <RefreshCw size={20} className={isSyncing ? "animate-spin" : ""} />
                 </button>
                 <button 
                     onClick={() => setShowForm(true)}
-                    className="p-2 bg-blue-600 text-white rounded-xl shadow-lg shadow-blue-200"
+                    className="p-2 bg-blue-600 text-white rounded-xl shadow-lg shadow-blue-200 active:scale-95 transition-transform"
                 >
                     <Plus size={20} />
                 </button>
             </div>
         </header>
 
-        {/* Content Area */}
+        {/* Content Scroll Area */}
         <div className="flex-1 overflow-y-auto p-4 md:p-10 scrollbar-hide">
-            <div className="max-w-6xl mx-auto space-y-8">
+            <div className="max-w-6xl mx-auto space-y-6 md:space-y-8 pb-20 md:pb-0">
+                {/* Desktop Header Title */}
                 <div className="flex justify-between items-end hidden md:flex">
                     <div>
                         <h2 className="text-3xl font-bold text-gray-900 tracking-tight">
